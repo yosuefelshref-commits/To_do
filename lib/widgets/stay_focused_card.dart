@@ -8,8 +8,8 @@ class StayFocusedCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      margin: const EdgeInsets.all(16),
-      padding: const EdgeInsets.all(16),
+      margin: const EdgeInsets.only(left: 16, top: 16, bottom: 16, right: 80),
+      padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
         color: const Color(0xFFF1F5F9),
         borderRadius: BorderRadius.circular(16),
@@ -26,7 +26,7 @@ class StayFocusedCard extends StatelessWidget {
             child: const Icon(
               Icons.rocket_launch_outlined,
               color: Color(0xFF355CCA),
-              size: 24,
+              size: 28,
             ),
           ),
           const SizedBox(width: 16),

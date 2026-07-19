@@ -13,6 +13,22 @@ class Task {
     required this.date,
   });
 
+  Task copyWith({
+    int? id,
+    String? title,
+    String? description,
+    bool? isCompleted,
+    String? date,
+  }) {
+    return Task(
+      id: id ?? this.id,
+      title: title ?? this.title,
+      description: description ?? this.description,
+      isCompleted: isCompleted ?? this.isCompleted,
+      date: date ?? this.date,
+    );
+  }
+
   Map<String, dynamic> toMap() {
     return {
       'id': id,

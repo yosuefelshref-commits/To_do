@@ -6,6 +6,7 @@ class TaskItem extends StatelessWidget {
   final VoidCallback onToggle;
   final VoidCallback onDelete;
   final VoidCallback onTap;
+  final VoidCallback onEdit;
 
   const TaskItem({
     super.key,
@@ -13,6 +14,7 @@ class TaskItem extends StatelessWidget {
     required this.onToggle,
     required this.onDelete,
     required this.onTap,
+    required this.onEdit,
   });
 
   @override
@@ -102,6 +104,17 @@ class TaskItem extends StatelessWidget {
                     : const Color(0xFF94A3B8),
               ),
               onPressed: onDelete,
+            ),
+            IconButton(
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(),
+              icon: Icon(
+                Icons.edit_square,
+                color: task.isCompleted
+                    ? const Color(0xFFCBD5E1)
+                    : const Color(0xFF94A3B8),
+              ),
+              onPressed: onEdit,
             ),
           ],
         ),
