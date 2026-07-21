@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart'; // Ensure you have intl package in pubspec.yaml for date formatting
+import 'package:intl/intl.dart';
 import '../models/task.dart';
-import '../utils/database_helper.dart';
-import '../utils/date_extensions.dart'; // Using your existing extension for toDateKey()
+import '../utils/firebase_service.dart'; // Replaced database_helper with FirebaseService
+import '../utils/date_extensions.dart';
 
 class TaskEditScreen extends StatefulWidget {
   final Task task;
@@ -28,7 +28,6 @@ class _TaskEditScreenState extends State<TaskEditScreen> {
     );
 
     // Try parsing the existing task date key back into a DateTime object.
-    // Falls back to DateTime.now() if parsing isn't straightforward.
     try {
       _selectedDate = DateTime.parse(widget.task.date);
     } catch (_) {
@@ -47,17 +46,13 @@ class _TaskEditScreenState extends State<TaskEditScreen> {
     final DateTime? picked = await showDatePicker(
       context: context,
       initialDate: _selectedDate,
-      firstDate: DateTime.now().subtract(
-        const Duration(days: 365),
-      ), // Allows historical correction
-      lastDate: DateTime.now().add(
-        const Duration(days: 365),
-      ), // Up to a year out
+      firstDate: DateTime.now().subtract(const Duration(days: 365)),
+      lastDate: DateTime.now().add(const Duration(days: 365)),
       builder: (context, child) {
         return Theme(
           data: Theme.of(context).copyWith(
             colorScheme: const ColorScheme.light(
-              primary: Color(0xFF4F46E5), // Matches button color
+              primary: Color(0xFF4F46E5),
               onPrimary: Colors.white,
               onSurface: Color(0xFF1E293B),
             ),
@@ -90,15 +85,15 @@ class _TaskEditScreenState extends State<TaskEditScreen> {
     });
 
     try {
-      // Create a modified copy including the new date key
+      // Create a modified copy incorporating the cloud Firestore text changes and updated date key
       final updatedTask = widget.task.copyWith(
         title: updatedTitle,
         description: updatedDescription,
-        date: _selectedDate
-            .toDateKey(), // Formats the updated date properly for your DB
+        date: _selectedDate.toDateKey(),
       );
 
-      await DatabaseHelper.instance.update(updatedTask);
+      // Updating the document on Firebase via its unique alpha-numeric string ID
+      await FirebaseService.instance.updateTask(updatedTask);
 
       if (mounted) {
         Navigator.pop(context, true);
@@ -183,7 +178,6 @@ class _TaskEditScreenState extends State<TaskEditScreen> {
               ),
               const SizedBox(height: 20),
 
-              // --- NEW DATE PICKER ROW SECTION ---
               const Text(
                 'Due Date',
                 style: TextStyle(

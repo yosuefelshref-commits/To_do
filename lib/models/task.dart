@@ -1,5 +1,5 @@
 class Task {
-  final int? id;
+  final String? id; // Changed from int? to String? to support Firestore IDs
   String title;
   String description;
   bool isCompleted;
@@ -14,7 +14,7 @@ class Task {
   });
 
   Task copyWith({
-    int? id,
+    String? id,
     String? title,
     String? description,
     bool? isCompleted,
@@ -29,23 +29,24 @@ class Task {
     );
   }
 
+  // Converts Task instance to a Map structure for Firestore insertion
   Map<String, dynamic> toMap() {
     return {
-      'id': id,
       'title': title,
       'description': description,
       'date': date,
-      'isCompleted': isCompleted ? 1 : 0,
+      'isCompleted': isCompleted, // Stored as a pure boolean in Firestore
     };
   }
 
-  factory Task.fromMap(Map<String, dynamic> map) {
+  // Maps custom document snapshots directly back into our application entities
+  factory Task.fromMap(Map<String, dynamic> map, String documentId) {
     return Task(
-      id: map['id'],
-      title: map['title'],
+      id: documentId,
+      title: map['title'] ?? '',
       description: map['description'] ?? '',
-      date: map['date'],
-      isCompleted: map['isCompleted'] == 1,
+      date: map['date'] ?? '',
+      isCompleted: map['isCompleted'] ?? false,
     );
   }
 }
