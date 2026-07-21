@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_application_2/screens/task_detail_screen.dart';
-import 'package:flutter_application_2/utils/database_helper.dart';
+import 'package:flutter_application_2/utils/firebase_service.dart';
 import '../models/task.dart';
 import '../utils/date_extensions.dart';
 import '../widgets/horizontal_calendar.dart';
@@ -9,7 +9,7 @@ import '../widgets/task_item.dart';
 import '../widgets/stay_focused_card.dart';
 import 'package:flutter_application_2/screens/task_edit_screen.dart';
 import 'package:flutter_application_2/screens/task_add_screen.dart';
-import 'package:intl/intl.dart'; // Added for formatting dates in search results
+import 'package:intl/intl.dart';
 
 class TaskListScreen extends StatefulWidget {
   const TaskListScreen({super.key});
@@ -23,38 +23,31 @@ class _TaskListScreenState extends State<TaskListScreen> {
   final TextEditingController _searchController = TextEditingController();
 
   DateTime _selectedDate = DateTime.now();
-  final Map<String, List<Task>> _tasksByDate = {};
   late List<DateTime> _calendarDays;
   final int _todayIndex = 180;
-
   String _searchQuery = "";
+
+  late Stream<List<Task>> _tasksStream;
 
   @override
   void initState() {
     super.initState();
     _generateCalendarDays();
-    _loadTasks();
+    _tasksStream = FirebaseService.instance.getTasksStream();
+
     WidgetsBinding.instance.addPostFrameCallback(
       (_) => _scrollToSelectedDate(animate: false),
     );
   }
 
   void _generateCalendarDays() {
+    final now = DateTime.now();
+    final todayMidnight = DateTime(now.year, now.month, now.day);
+
     _calendarDays = List.generate(
       365,
-      (index) => DateTime.now().add(Duration(days: index - _todayIndex)),
+      (index) => todayMidnight.add(Duration(days: index - _todayIndex)),
     );
-  }
-
-  Future<void> _loadTasks() async {
-    final tasks = await DatabaseHelper.instance.getAllTasks();
-    setState(() {
-      _tasksByDate.clear();
-      for (final task in tasks) {
-        _tasksByDate.putIfAbsent(task.date, () => []);
-        _tasksByDate[task.date]!.add(task);
-      }
-    });
   }
 
   void _scrollToSelectedDate({bool animate = true}) {
@@ -88,19 +81,8 @@ class _TaskListScreenState extends State<TaskListScreen> {
       _selectedDate = newDate;
     });
     WidgetsBinding.instance.addPostFrameCallback(
-      (_) => _scrollToSelectedDate(),
+      (_) => _scrollToSelectedDate(animate: false),
     );
-  }
-
-  // Helper method to parse database date string back to a clean readable format
-  String _formatTaskDateString(String dateKey) {
-    try {
-      // Assumes your dateKey format is YYYY-MM-DD
-      final parsed = DateTime.parse(dateKey);
-      return DateFormat('MMM d, yyyy').format(parsed);
-    } catch (_) {
-      return dateKey;
-    }
   }
 
   @override
@@ -112,28 +94,10 @@ class _TaskListScreenState extends State<TaskListScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final dateKey = _selectedDate.toDateKey();
-    final allCurrentTasks = _tasksByDate[dateKey] ?? [];
-    final int tasksLeft = allCurrentTasks
-        .where((task) => !task.isCompleted)
-        .length;
-
-    // --- NEW GLOBAL SEARCH LOGIC ---
     final bool isSearching = _searchQuery.isNotEmpty;
-    final List<Task> globalFilteredTasks = [];
-
-    if (isSearching) {
-      // Loop through all dates in the map, not just the selected one
-      _tasksByDate.forEach((date, tasksList) {
-        for (final task in tasksList) {
-          if (task.title.toLowerCase().contains(_searchQuery.toLowerCase())) {
-            globalFilteredTasks.add(task);
-          }
-        }
-      });
-    }
 
     return Scaffold(
+      backgroundColor: Colors.white,
       appBar: AppBar(
         title: const Text(
           'My Tasks',
@@ -153,21 +117,25 @@ class _TaskListScreenState extends State<TaskListScreen> {
       body: SafeArea(
         child: Column(
           children: [
-            // Hide the calendar header during a global search to focus purely on results
-            // if (!isSearching)
-            HorizontalCalendar(
-              selectedDate: _selectedDate,
-              calendarDays: _calendarDays,
-              scrollController: _scrollController,
-              onDateSelected: _changeSelectedDate,
+            // The calendar is isolated out of the StreamBuilder entirely now
+            Visibility(
+              visible: !isSearching,
+              maintainState: true,
+              child: HorizontalCalendar(
+                selectedDate: _selectedDate,
+                calendarDays: _calendarDays,
+                scrollController: _scrollController,
+                onDateSelected: _changeSelectedDate,
+              ),
             ),
-
             Padding(
               padding: const EdgeInsets.symmetric(
                 horizontal: 16.0,
                 vertical: 8.0,
               ),
+              key: const ValueKey('search_bar_container'),
               child: TextField(
+                key: const ValueKey('global_search_field'),
                 controller: _searchController,
                 onChanged: (value) => setState(() => _searchQuery = value),
                 decoration: InputDecoration(
@@ -204,132 +172,36 @@ class _TaskListScreenState extends State<TaskListScreen> {
                 ),
               ),
             ),
-
-            if (!isSearching)
-              TaskInfoBar(
-                tasksLeft: tasksLeft,
-                onClearAll: _clearAllForSelectedDay,
-              ),
-
+            // Pass necessary data down to a dedicated sub-view stream consumer
             Expanded(
-              child: isSearching
-                  ? (globalFilteredTasks.isEmpty
-                        ? const Center(
-                            child: Text(
-                              'No matching tasks found anywhere!',
-                              style: TextStyle(color: Color(0xFF94A3B8)),
-                            ),
-                          )
-                        : ListView.builder(
-                            padding: const EdgeInsets.symmetric(horizontal: 16),
-                            itemCount: globalFilteredTasks.length,
-                            itemBuilder: (context, index) {
-                              final task = globalFilteredTasks[index];
-                              return Card(
-                                margin: const EdgeInsets.symmetric(vertical: 6),
-                                elevation: 0,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                  side: const BorderSide(
-                                    color: Color(0xFFE2E8F0),
-                                  ),
-                                ),
-                                child: ListTile(
-                                  contentPadding: const EdgeInsets.symmetric(
-                                    horizontal: 16,
-                                    vertical: 4,
-                                  ),
-                                  title: Text(
-                                    task.title,
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.w600,
-                                      decoration: task.isCompleted
-                                          ? TextDecoration.lineThrough
-                                          : null,
-                                      color: task.isCompleted
-                                          ? const Color(0xFF94A3B8)
-                                          : const Color(0xFF1E293B),
-                                    ),
-                                  ),
-                                  subtitle: Text(
-                                    task.description.isEmpty
-                                        ? 'No description'
-                                        : task.description,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                  // Display when this task is due directly on the card
-                                  trailing: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
-                                      vertical: 6,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFFE0E7FF),
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                    child: Text(
-                                      _formatTaskDateString(task.date),
-                                      style: const TextStyle(
-                                        color: Color(0xFF4F46E5),
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 11,
-                                      ),
-                                    ),
-                                  ),
-                                  onTap: () {
-                                    // --- MAGIC UX STEP ---
-                                    // 1. Close search state
-                                    setState(() {
-                                      _searchController.clear();
-                                      _searchQuery = "";
-                                      // 2. Automatically jump the app to the target date!
-                                      _selectedDate = DateTime.parse(task.date);
-                                    });
-                                    // 3. Smooth scroll the horizontal calendar row to match
-                                    WidgetsBinding.instance
-                                        .addPostFrameCallback(
-                                          (_) => _scrollToSelectedDate(),
-                                        );
-                                  },
-                                ),
-                              );
-                            },
-                          ))
-                  : (allCurrentTasks.isEmpty
-                        ? const Center(
-                            child: Text(
-                              'No tasks scheduled for this day!',
-                              style: TextStyle(color: Color(0xFF94A3B8)),
-                            ),
-                          )
-                        : ListView.builder(
-                            padding: const EdgeInsets.symmetric(horizontal: 16),
-                            itemCount: allCurrentTasks.length,
-                            itemBuilder: (context, index) {
-                              return TaskItem(
-                                task: allCurrentTasks[index],
-                                onToggle: () =>
-                                    _toggleTask(index, allCurrentTasks),
-                                onDelete: () =>
-                                    _deleteTask(index, allCurrentTasks),
-                                onEdit: () => _editTask(index, allCurrentTasks),
-                                onTap: () async {
-                                  await Navigator.push(
-                                    context,
-                                    MaterialPageRoute(
-                                      builder: (_) => TaskDetailScreen(
-                                        task: allCurrentTasks[index],
-                                      ),
-                                    ),
-                                  );
-                                  await _loadTasks();
-                                },
-                              );
-                            },
-                          )),
+              child: StreamBuilder<List<Task>>(
+                stream: _tasksStream,
+                builder: (context, snapshot) {
+                  if (snapshot.hasError) {
+                    return Center(
+                      child: Text('Something went wrong: ${snapshot.error}'),
+                    );
+                  }
+                  if (snapshot.connectionState == ConnectionState.waiting) {
+                    return const Center(child: CircularProgressIndicator());
+                  }
+
+                  final allTasks = snapshot.data ?? [];
+                  return _TasksView(
+                    allTasks: allTasks,
+                    selectedDate: _selectedDate,
+                    searchQuery: _searchQuery,
+                    isSearching: isSearching,
+                    onScrollToSelectedDate: _scrollToSelectedDate,
+                    onDateChanged: (newDate) => setState(() {
+                      _searchController.clear();
+                      _searchQuery = "";
+                      _selectedDate = newDate;
+                    }),
+                  );
+                },
+              ),
             ),
-            if (!isSearching) StayFocusedCard(tasksLeft: tasksLeft),
           ],
         ),
       ),
@@ -337,47 +209,217 @@ class _TaskListScreenState extends State<TaskListScreen> {
         backgroundColor: const Color(0xFF4F46E5),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         child: const Icon(Icons.add, color: Colors.white, size: 28),
-        onPressed: () async {
-          final bool? shouldRefresh = await Navigator.push<bool>(
+        onPressed: () {
+          Navigator.push(
             context,
             MaterialPageRoute(
               builder: (_) => TaskAddScreen(initialDate: _selectedDate),
             ),
           );
-          if (shouldRefresh == true) {
-            await _loadTasks();
-          }
         },
       ),
     );
   }
+}
 
-  // Kept old simple state management methods tied directly back to original local days maps
-  Future<void> _toggleTask(int index, List<Task> baseList) async {
-    baseList[index].isCompleted = !baseList[index].isCompleted;
-    await DatabaseHelper.instance.update(baseList[index]);
-    await _loadTasks();
-  }
+/// Extracted Widget to explicitly contain operations processing the raw task array
+class _TasksView extends StatelessWidget {
+  final List<Task> allTasks;
+  final DateTime selectedDate;
+  final String searchQuery;
+  final bool isSearching;
+  final VoidCallback onScrollToSelectedDate;
+  final ValueChanged<DateTime> onDateChanged;
 
-  Future<void> _deleteTask(int index, List<Task> baseList) async {
-    await DatabaseHelper.instance.delete(baseList[index].id!);
-    await _loadTasks();
-  }
+  const _TasksView({
+    required this.allTasks,
+    required this.selectedDate,
+    required this.searchQuery,
+    required this.isSearching,
+    required this.onScrollToSelectedDate,
+    required this.onDateChanged,
+  });
 
-  Future<void> _editTask(int index, List<Task> baseList) async {
-    final bool? shouldRefresh = await Navigator.push<bool>(
-      context,
-      MaterialPageRoute(builder: (_) => TaskEditScreen(task: baseList[index])),
-    );
-    if (shouldRefresh == true) {
-      await _loadTasks();
+  String _formatTaskDateString(String dateKey) {
+    try {
+      final parsed = DateTime.parse(dateKey);
+      return DateFormat('MMM d, yyyy').format(parsed);
+    } catch (_) {
+      return dateKey;
     }
   }
 
-  void _clearAllForSelectedDay() {
-    final dateKey = _selectedDate.toDateKey();
-    setState(() {
-      _tasksByDate[dateKey]?.clear();
-    });
+  @override
+  Widget build(BuildContext context) {
+    final dateKey = selectedDate.toDateKey();
+
+    // Locally process collections strictly inside this isolated layout node
+    final Map<String, List<Task>> tasksByDate = {};
+    for (final task in allTasks) {
+      tasksByDate.putIfAbsent(task.date, () => []);
+      tasksByDate[task.date]!.add(task);
+    }
+
+    final allCurrentTasks = tasksByDate[dateKey] ?? [];
+    final int tasksLeft = allCurrentTasks
+        .where((task) => !task.isCompleted)
+        .length;
+
+    final List<Task> globalFilteredTasks = [];
+    if (isSearching) {
+      final queryLower = searchQuery.toLowerCase();
+      for (final task in allTasks) {
+        if (task.title.toLowerCase().contains(queryLower)) {
+          globalFilteredTasks.add(task);
+        }
+      }
+    }
+
+    return Column(
+      children: [
+        Visibility(
+          visible: !isSearching,
+          maintainState: true,
+          child: TaskInfoBar(
+            tasksLeft: tasksLeft,
+            onClearAll: () => _clearAllForSelectedDay(allCurrentTasks),
+          ),
+        ),
+        Expanded(
+          child: isSearching
+              ? (globalFilteredTasks.isEmpty
+                    ? const Center(
+                        child: Text(
+                          'No matching tasks found anywhere!',
+                          style: TextStyle(color: Color(0xFF94A3B8)),
+                        ),
+                      )
+                    : ListView.builder(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        itemCount: globalFilteredTasks.length,
+                        itemBuilder: (context, index) {
+                          final task = globalFilteredTasks[index];
+                          return Card(
+                            margin: const EdgeInsets.symmetric(vertical: 6),
+                            elevation: 0,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              side: const BorderSide(color: Color(0xFFE2E8F0)),
+                            ),
+                            child: ListTile(
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 4,
+                              ),
+                              title: Text(
+                                task.title,
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                  decoration: task.isCompleted
+                                      ? TextDecoration.lineThrough
+                                      : null,
+                                  color: task.isCompleted
+                                      ? const Color(0xFF94A3B8)
+                                      : const Color(0xFF1E293B),
+                                ),
+                              ),
+                              subtitle: Text(
+                                task.description.isEmpty
+                                    ? 'No description'
+                                    : task.description,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              trailing: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 6,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFE0E7FF),
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Text(
+                                  _formatTaskDateString(task.date),
+                                  style: const TextStyle(
+                                    color: Color(0xFF4F46E5),
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 11,
+                                  ),
+                                ),
+                              ),
+                              onTap: () {
+                                onDateChanged(DateTime.parse(task.date));
+                                WidgetsBinding.instance.addPostFrameCallback(
+                                  (_) => onScrollToSelectedDate(),
+                                );
+                              },
+                            ),
+                          );
+                        },
+                      ))
+              : (allCurrentTasks.isEmpty
+                    ? const Center(
+                        child: Text(
+                          'No tasks scheduled for this day!',
+                          style: TextStyle(color: Color(0xFF94A3B8)),
+                        ),
+                      )
+                    : ListView.builder(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        itemCount: allCurrentTasks.length,
+                        itemBuilder: (context, index) {
+                          final currentTask = allCurrentTasks[index];
+                          return TaskItem(
+                            task: currentTask,
+                            onToggle: () => _toggleTask(currentTask),
+                            onDelete: () => _deleteTask(currentTask),
+                            onEdit: () => _editTask(context, currentTask),
+                            onTap: () {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) =>
+                                      TaskDetailScreen(task: currentTask),
+                                ),
+                              );
+                            },
+                          );
+                        },
+                      )),
+        ),
+        Visibility(
+          visible: !isSearching,
+          maintainState: true,
+          child: StayFocusedCard(tasksLeft: tasksLeft),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _toggleTask(Task task) async {
+    task.isCompleted = !task.isCompleted;
+    await FirebaseService.instance.updateTask(task);
+  }
+
+  Future<void> _deleteTask(Task task) async {
+    if (task.id != null) {
+      await FirebaseService.instance.deleteTask(task.id!);
+    }
+  }
+
+  void _editTask(BuildContext context, Task task) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => TaskEditScreen(task: task)),
+    );
+  }
+
+  void _clearAllForSelectedDay(List<Task> currentTasks) async {
+    for (var task in currentTasks) {
+      if (task.id != null) {
+        await FirebaseService.instance.deleteTask(task.id!);
+      }
+    }
   }
 }
